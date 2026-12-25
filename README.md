@@ -19,8 +19,8 @@
 ต้องมี [Python](https://www.python.org/downloads/) 3.12 ขึ้นไป ไม่ต้องติดตั้ง Node
 
 ```bash
-git clone https://github.com/FlukeFLK/thai-lottery.git
-cd thai-lottery
+git clone https://github.com/FlukeFLK/LekTong-ThaiLottery.git
+cd LekTong-ThaiLottery
 python -m pip install -r requirements.txt
 python lottery.py
 python -m uvicorn app:app
