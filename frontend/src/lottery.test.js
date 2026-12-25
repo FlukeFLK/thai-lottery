@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { check, prizesOf, search, totalPrize, value } from './lottery.js'
 
@@ -39,4 +40,13 @@ test('รวมเงินเฉพาะสลากเต็มใบ', () =>
 test('ความคุ้มค่า', () => {
   const v = value({ last2: ['ท้าย 2', 1, 2, 2000] }, 80, 10)
   assert.deepEqual([v.cost, Math.round(v.back), Math.round(v.net), v.prizes[0].oneIn], [800, 200, -600, 100])
+})
+
+test('ข้อมูลจริงที่ lottery.py เขียน ใช้กับกติกาได้', () => {
+  const load = name => JSON.parse(readFileSync(new URL(`../../static/data/${name}.json`, import.meta.url)))
+  const meta = load('meta'), draws = load('draws')
+  assert.equal(Math.round(value(meta.prizes, meta.ticketPrice, 10).back), 480)
+  const won = (kind, ticket) => check(prizesOf(draws['2025-12-16'], meta.names, kind), ticket).map(w => w.key)
+  assert.deepEqual(won('l6', '763895'), ['first'])
+  assert.deepEqual(won('n3', '895000002669'), ['n3_straight3', 'n3_special'])
 })

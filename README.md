@@ -16,29 +16,29 @@
 
 ## เริ่มใช้งาน
 
-ต้องมี [Python](https://www.python.org/downloads/) 3.12 ขึ้นไป ไม่ต้องติดตั้ง Node
+ใช้งานได้ที่ https://lektong-thailottery.phacharapon-work.workers.dev
+
+ถ้าจะเปิดในเครื่อง ต้องมี [Python](https://www.python.org/downloads/) 3.12 ขึ้นไป ไม่ต้องติดตั้งไลบรารีหรือ Node
 
 ```bash
 git clone https://github.com/FlukeFLK/LekTong-ThaiLottery.git
 cd LekTong-ThaiLottery
-python -m pip install -r requirements.txt
-python lottery.py
-python -m uvicorn app:app
+python -m http.server 8000 --bind 127.0.0.1 -d static
 ```
 
 แล้วเปิด http://127.0.0.1:8000
 
-`python lottery.py` สร้าง `lottery.db` จากข้อมูลใน `static/data/` ดึงงวดที่ยังขาด แล้วเขียนไฟล์ข้อมูลของหน้าเว็บใหม่ รันซ้ำได้เมื่ออยากอัปเดตทันที
+ผลรางวัลมากับ repository แล้ว เมื่อมีงวดใหม่ให้รัน `git restore static/data` แล้ว `git pull` หรือดึงจากสำนักงานสลากฯ เองด้วย `python lottery.py`
 
 ## นำขึ้น Cloudflare
 
-หน้าเว็บอ่านข้อมูลจากไฟล์ใน `static/` อย่างเดียว จึงเผยแพร่เป็น static assets บน Cloudflare Workers ได้โดยไม่ต้องมีเซิร์ฟเวอร์ Python ค่าอยู่ใน `wrangler.jsonc` เมื่อเชื่อม repository กับ Workers Builds ให้ตั้ง root directory เป็น `/` เว้น build command ว่าง และใช้ deploy command `npx wrangler deploy`
+หน้าเว็บอ่านข้อมูลจากไฟล์ใน `static/` อย่างเดียว จึงเผยแพร่เป็น static assets บน Cloudflare Workers ได้ ค่าอยู่ใน `wrangler.jsonc` เมื่อเชื่อม repository กับ Workers Builds ให้ตั้ง root directory เป็น `/` เว้น build command ว่าง และใช้ deploy command `npx wrangler deploy`
 
-GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดใหม่ทุกวันช่วง 16:30–20:30 น. และ commit เมื่อข้อมูลเปลี่ยน แล้ว Cloudflare จะเผยแพร่ให้เอง
+GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดใหม่ทุกวันช่วง 16:30–20:30 น. และ commit เมื่อข้อมูลเปลี่ยน แล้ว Cloudflare จะเผยแพร่ให้เอง ถ้าดึงงวดไหนไม่ได้ งานจะขึ้นว่าล้มเหลว
 
 ## ข้อมูลมาจากไหน
 
-ผลรางวัลมาจาก API ของ[สำนักงานสลากกินแบ่งรัฐบาล](https://www.glo.or.th) เก็บไว้ในฐานข้อมูล SQLite ในเครื่อง ระหว่างที่เว็บเปิดอยู่จะเช็กงวดใหม่ทุก 1 ชั่วโมง งวดที่ข้อมูลไม่ครบหรือผิดรูปแบบจะไม่ถูกบันทึก และจะลองใหม่รอบถัดไป
+ผลรางวัลมาจาก API ของ[สำนักงานสลากกินแบ่งรัฐบาล](https://www.glo.or.th) งวดที่ข้อมูลไม่ครบหรือผิดรูปแบบจะไม่ถูกบันทึก และจะลองใหม่รอบถัดไป ตั้งแต่งวด 1 พฤศจิกายน 2567 ต้องมีผล N3 ครบและตรงกับสลาก 6 หลักก่อนจึงจะแสดง ผลบนเว็บจึงอาจขึ้นช้ากว่าเว็บทางการ
 
 โปรเจกต์นี้ไม่ใช่เว็บทางการและไม่เกี่ยวข้องกับสำนักงานสลากฯ โปรดตรวจผลกับสำนักงานสลากฯ อีกครั้งก่อนขึ้นเงิน
 
@@ -46,15 +46,11 @@ GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดให�
 
 | ไฟล์ | หน้าที่ |
 |---|---|
-| `lottery.py` | ดึงข้อมูล ฐานข้อมูล และการคำนวณทั้งหมด |
-| `app.py` | API และเซิร์ฟเวอร์เว็บ (FastAPI) |
-| `frontend/` | หน้าเว็บ (React, Vite, Tailwind CSS) |
+| `lottery.py` | ดึงข้อมูล คำนวณสถิติและคำทำนาย แล้วเขียน `static/data/` |
+| `frontend/` | หน้าเว็บ (React, Vite, Tailwind CSS) กติกาตรวจรางวัลอยู่ใน `src/lottery.js` |
 | `static/` | หน้าเว็บที่ build แล้ว และข้อมูลจาก `lottery.py` ใน `static/data/` ห้ามแก้โดยตรง |
 | `wrangler.jsonc` | ค่าสำหรับนำขึ้น Cloudflare |
-| `test_lottery.py` | เทสต์ฝั่งเซิร์ฟเวอร์ (เทสต์หน้าเว็บอยู่ใน `frontend/src/`) |
-| `render.yaml` | ค่าสำหรับนำขึ้น Render (ยังไม่เคยลองกับโฮสต์จริง) |
-
-เมื่อเปิดเว็บแล้ว ดูรายการ API ได้ที่ http://127.0.0.1:8000/docs
+| `test_lottery.py` | เทสต์ของ `lottery.py` (เทสต์หน้าเว็บอยู่ใน `frontend/src/`) |
 
 ## แก้โค้ด
 
@@ -65,7 +61,7 @@ python -m unittest
 npm --prefix frontend test
 ```
 
-แก้หน้าเว็บต้องมี [Node.js](https://nodejs.org) 22 ขึ้นไป เปิดเซิร์ฟเวอร์ Python ไว้ แล้วเปิดอีกหน้าต่างหนึ่ง:
+แก้หน้าเว็บต้องมี [Node.js](https://nodejs.org) 22 ขึ้นไป เปิดเว็บในเครื่องตามด้านบนไว้ แล้วเปิดอีกหน้าต่างหนึ่ง:
 
 ```bash
 cd frontend
