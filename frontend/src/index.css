@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Prompt", system-ui, sans-serif;
+  --color-bg: #1a191e;
+  --color-panel: #232228;
+  --color-raised: #2e2d35;
+  --color-line: #3a3942;
+  --color-ink: #f6f3ee;
+  --color-soft: #aaa6b0;
+  --color-gold: #ffc470;
+  --color-gold-deep: #f0a040;
+  --color-on-gold: #2b1a05;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  body { @apply bg-bg text-ink font-sans antialiased; }
+  button, a, select { @apply cursor-pointer; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-gold; }
+}
+
+@utility gold { @apply bg-linear-to-b from-[#ffd596] to-[#f7b056] text-on-gold font-semibold; }
+@utility card { @apply rounded-2xl bg-panel border border-white/5; }
+@utility field { @apply w-full min-h-12 rounded-xl bg-raised border border-[#77737f] px-4 py-2.5 text-ink placeholder:text-soft; }
+@utility no-bar { scrollbar-width: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; scroll-behavior: auto !important; }
+}

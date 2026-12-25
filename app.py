@@ -8,10 +8,13 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 import lottery
 
+STATIC = Path(__file__).with_name("static")  # สร้างจาก frontend/ ด้วย npm run build
 log = logging.getLogger("uvicorn.error")
 
 
@@ -33,6 +36,8 @@ async def lifespan(_):
 
 
 app = FastAPI(title="ThaiLottery", lifespan=lifespan)
+app.add_middleware(GZipMiddleware)
+app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False))
 
 RATE_LIMIT = 120  # คำขอ API ต่อนาทีต่อ IP
 hits = Counter()
@@ -54,13 +59,15 @@ async def rate_limit(request: Request, call_next):
 
 
 Ticket = Annotated[str, Query(pattern="^[0-9]{2,12}$")]
+Date = Annotated[str, Query(pattern=r"^\d{4}-\d\d-\d\d$")]
 Prize = Literal[tuple(lottery.PRIZES)]
 Kind = Literal[tuple(lottery.STATS)]
 
 
 @app.get("/")
 def index():
-    return FileResponse(Path(__file__).with_name("static") / "index.html")
+    # no-cache: ให้เบราว์เซอร์ถามก่อนใช้ของเก่า เพราะชื่อไฟล์ใน assets เปลี่ยนทุกครั้งที่ build
+    return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/meta")
@@ -70,12 +77,22 @@ def meta():
             "stats": {k: v[0] for k, v in lottery.STATS.items()}}
 
 
+@app.get("/api/recent")
+def recent():
+    return lottery.recent()
+
+
+@app.get("/api/draw")
+def draw(date: Date):
+    return lottery.draw(date)
+
+
 @app.get("/api/check")
-def check(date: Annotated[str, Query(pattern=r"^\d{4}-\d\d-\d\d$")], ticket: Annotated[list[Ticket], Query(max_length=100)],
+def check(date: Date, ticket: Annotated[list[Ticket], Query(max_length=100)],
           kind: Literal[tuple(lottery.TICKET_DIGITS)] = "l6"):
     if any(len(t) not in lottery.TICKET_DIGITS[kind] for t in ticket):
         raise HTTPException(422, "จำนวนหลักไม่ถูกต้อง")
-    return {"draw": lottery.draw(date), "tickets": [{"ticket": t, "wins": lottery.check(date, t, kind)} for t in ticket]}
+    return [{"ticket": t, "wins": lottery.check(date, t, kind)} for t in ticket]
 
 
 @app.get("/api/search")

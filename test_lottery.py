@@ -138,7 +138,10 @@ class LotteryTest(unittest.TestCase):
 
     def test_api_validates_input(self):
         web = TestClient(app)  # ไม่เปิด lifespan จึงไม่ต่อเน็ต
-        self.assertEqual(web.get("/api/check?date=2026-01-02&ticket=123456&ticket=000000").json()["tickets"][1]["wins"], [])
+        self.assertEqual(web.get("/api/check?date=2026-01-02&ticket=123456&ticket=000000").json()[1]["wins"], [])
+        self.assertEqual(len(web.get("/api/draw?date=2026-01-02").json()), 9)
+        self.assertEqual(web.get("/api/recent").json()[0], {
+            "date": "2026-01-17", "first": ["000000"], "last2": ["56"], "last3f": ["123", "777"], "last3b": ["456", "888"]})
         for bad in ("check?date=2026-01-02&ticket=12345", "check?date=2026-01-02&ticket=123456&kind=n3", "search?number=1", "stats?kind=x", "predict?prize=x", "value?tickets=0"):
             self.assertEqual(web.get("/api/" + bad).status_code, 422, bad)
 

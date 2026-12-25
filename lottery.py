@@ -157,6 +157,16 @@ def draw(date):
     return [prizes[p] for p in NAMES if p in prizes]
 
 
+def recent(limit=12):
+    """ผลย่อของงวดล่าสุด ใหม่ไปเก่า"""
+    draws = {}
+    for date, prize, number in query(
+            """SELECT date, prize, number FROM result WHERE prize IN ('first', 'last2', 'last3f', 'last3b')
+               AND date IN (SELECT DISTINCT date FROM result ORDER BY date DESC LIMIT ?) ORDER BY date DESC, seq""", (limit,)):
+        draws.setdefault(date, {"date": date}).setdefault(prize, []).append(number)
+    return list(draws.values())
+
+
 def check(date, ticket, kind="l6"):
     """l6: เลข 6 หลักตรวจครบทุกรางวัล ส่วน 2-3 หลักเทียบเฉพาะรางวัลที่มีจำนวนหลักเท่ากัน
     n3: เลข 3 หลัก หรือหมายเลขสลากเต็ม 12 หลัก (3 หลักแรกคือเลขที่ซื้อ) ถ้าจะตรวจรางวัลพิเศษด้วย"""
