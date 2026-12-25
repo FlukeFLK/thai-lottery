@@ -1,4 +1,4 @@
-import { Clover, House, Search } from 'lucide-react'
+import { Clover, House } from 'lucide-react'
 import { MotionConfig, motion } from 'motion/react'
 import Home, { Highlights } from './Home.jsx'
 import { useData, useRoute } from './lib.js'
@@ -57,10 +57,6 @@ function Topbar() {
   return (
     <header className="sticky top-0 z-10 -mx-4 mb-4 flex items-center gap-3 bg-bg/90 px-4 py-4 backdrop-blur">
       <div className="lg:hidden"><Logo /></div>
-      <form role="search" onSubmit={e => { e.preventDefault(); location.hash = 'search?q=' + new FormData(e.target).get('q'); e.target.reset() }} className="relative ml-auto w-44 sm:w-72 lg:ml-0">
-        <Search className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-soft" aria-hidden />
-        <input name="q" aria-label="ค้นเลข 2–6 หลัก" inputMode="numeric" pattern="[0-9]{2,6}" title="ตัวเลข 2–6 หลัก" maxLength="6" required placeholder="ค้นเลข…" className="field pl-11" />
-      </form>
       <a href="#check" className="gold ml-auto hidden min-h-12 items-center rounded-xl px-5 hover:brightness-110 sm:flex">ตรวจรางวัล</a>
     </header>
   )
