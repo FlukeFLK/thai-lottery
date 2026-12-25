@@ -1,0 +1,5 @@
+__pycache__/
+# สร้างใหม่ได้ด้วย python lottery.py
+*.db
+*.db-wal
+*.db-shm
