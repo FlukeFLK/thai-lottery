@@ -23,6 +23,14 @@ def draw(first="123456", last2="99"):
     }
 
 
+N3 = {
+    "straight3": {"price": "5000.00", "number": [{"value": "456"}]},
+    "shuffle3": {"price": "900.00", "number": [{"value": n} for n in ("465", "546", "564", "645", "654")]},
+    "straight2": {"price": "600.00", "number": [{"value": "99"}]},
+    "special": {"price": "200000.00", "number": [{"value": "456000000007"}]},
+}
+
+
 class LotteryTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -51,6 +59,55 @@ class LotteryTest(unittest.TestCase):
         self.assertEqual(self.wins("2026-01-02", "456123"), [])  # หน้า/ท้ายสลับกันต้องไม่ถูก
         self.assertEqual(self.wins("2026-01-17", "999999"), [100000])  # ข้างเคียงของ 000000
         self.assertEqual(self.wins("2026-01-17", "000001"), [100000])
+
+    def test_check_partial_numbers(self):
+        self.assertEqual(self.wins("2026-01-02", "99"), [2000])
+        self.assertEqual(self.wins("2026-01-02", "456"), [4000])
+        self.assertEqual(self.wins("2026-01-02", "799"), [])  # 3 ตัวไม่เทียบกับรางวัล 2 ตัว
+
+    def add_n3(self):
+        con = lottery.sqlite3.connect(lottery.DB)
+        with con:
+            con.executemany("INSERT INTO result VALUES(?,?,?,?,?)", lottery.parse_n3("2026-01-02", N3, "123456", "99"))
+        con.close()
+
+    def test_n3(self):
+        def wins(ticket):
+            return sorted(w["key"] for w in lottery.check("2026-01-02", ticket, "n3"))
+        search = lottery.search("456")
+        self.add_n3()
+        self.assertEqual(wins("456"), ["n3_straight3"])
+        self.assertEqual(wins("456000000007"), ["n3_special", "n3_straight3"])
+        self.assertEqual(wins("654000000007"), ["n3_shuffle3"])
+        self.assertEqual(wins("199"), ["n3_straight2"])
+        self.assertEqual(wins("991"), [])
+        self.assertEqual(self.wins("2026-01-02", "456"), [4000])  # ไม่ปนกับสลาก 6 หลัก
+        self.assertEqual(lottery.search("456"), search)
+        self.assertEqual(len(lottery.draw("2026-01-02")), 13)
+
+    def test_n3_rejects_mismatch(self):
+        for first, last2 in (("123457", "99"), ("123456", "98")):
+            with self.assertRaises(ValueError):
+                lottery.parse_n3("2026-01-02", N3, first, last2)
+        triple = {k: {"price": "100.00", "number": [{"value": n}] if n else []}
+                  for k, n in (("straight3", "777"), ("shuffle3", None), ("straight2", "99"), ("special", "777000000001"))}
+        self.assertEqual(len(lottery.parse_n3("2026-01-02", triple, "123777", "99")), 3)  # เลขตองไม่มีสลับหลัก
+
+    def test_sync_retries_missing_n3(self):
+        dates = ["2026-01-02", "2026-02-01"]
+        result = {"data": draw(), "n3": None}
+
+        def post(path, body):
+            if "Periods" in path:
+                return {"result": [{"date": d} for d in dates]}
+            return {"result": result}
+        with patch("lottery.post", post), patch("builtins.print"):
+            self.assertEqual(lottery.sync(), 1)  # งวดใหม่เข้าได้แม้ N3 ยังไม่มา
+            self.assertEqual(len(lottery.draw("2026-02-01")), 9)
+            result["n3"] = N3
+            self.assertEqual(lottery.sync(), 0)
+        for d in dates:
+            self.assertEqual(len(lottery.draw(d)), 13)
 
     def test_rejects_bad_draws(self):
         for bad in (draw(last2="199"), draw() | {"near1": draw("555555")["near1"]}, draw() | {"second": draw()["first"]}):
@@ -81,8 +138,8 @@ class LotteryTest(unittest.TestCase):
 
     def test_api_validates_input(self):
         web = TestClient(app)  # ไม่เปิด lifespan จึงไม่ต่อเน็ต
-        self.assertEqual(web.get("/api/check?date=2026-01-02&ticket=123456&ticket=000000").json()[1]["wins"], [])
-        for bad in ("check?date=2026-01-02&ticket=12345", "search?number=1", "stats?kind=x", "predict?prize=x", "value?tickets=0"):
+        self.assertEqual(web.get("/api/check?date=2026-01-02&ticket=123456&ticket=000000").json()["tickets"][1]["wins"], [])
+        for bad in ("check?date=2026-01-02&ticket=12345", "check?date=2026-01-02&ticket=123456&kind=n3", "search?number=1", "stats?kind=x", "predict?prize=x", "value?tickets=0"):
             self.assertEqual(web.get("/api/" + bad).status_code, 422, bad)
 
     def test_rate_limit(self):

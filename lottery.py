@@ -8,6 +8,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from heapq import nlargest
+from itertools import permutations
 from pathlib import Path
 
 DB = Path(__file__).with_name("lottery.db")
@@ -27,6 +28,12 @@ PRIZES = {
     "last3b": ("เลขท้าย 3 ตัว", 2, 3, 4_000),
     "last2": ("เลขท้าย 2 ตัว", 1, 2, 2_000),
 }
+
+# สลาก N3: เงินรางวัลเปลี่ยนทุกงวดตามยอดขาย จึงไม่มีค่าคงที่ให้คำนวณความคุ้มค่า
+N3_START = "2024-11-01"
+N3 = {"n3_straight3": "N3 สามตรง", "n3_shuffle3": "N3 สามสลับหลัก", "n3_straight2": "N3 สองตรง", "n3_special": "N3 รางวัลพิเศษ"}
+NAMES = {k: v[0] for k, v in PRIZES.items()} | N3
+TICKET_DIGITS = {"l6": (2, 3, 6), "n3": (3, 12)}  # จำนวนหลักที่กรอกตรวจได้
 
 # มุมมองสถิติ: (ชื่อ, รางวัล, ใช้กี่หลักท้าย)
 STATS = {
@@ -75,6 +82,24 @@ def parse_draw(date, data):
     return rows
 
 
+def parse_n3(date, n3, first, last2):
+    """ผล N3 ผูกกับผลสลาก 6 หลักเสมอ จึงใช้ตรวจความถูกต้องได้"""
+    rows, numbers = [], {}
+    for prize in N3:
+        group = n3[prize.removeprefix("n3_")]
+        numbers[prize] = [x["value"] for x in group["number"]]
+        price = int(float(group["price"]))
+        if numbers[prize] and price <= 0:
+            raise ValueError(f"{prize}: ยังไม่มีเงินรางวัล")
+        rows += [(date, prize, i, n, price) for i, n in enumerate(numbers[prize])]
+    three = first[-3:]
+    if (numbers["n3_straight3"] != [three] or numbers["n3_straight2"] != [last2]
+            or sorted(numbers["n3_shuffle3"]) != sorted({"".join(p) for p in permutations(three)} - {three})
+            or not all(len(n) == 12 and n.isascii() and n.isdigit() and n.startswith(three) for n in numbers["n3_special"])):
+        raise ValueError("n3: ไม่ตรงกับผลสลาก 6 หลัก")
+    return rows
+
+
 def post(path, body):
     req = urllib.request.Request(API + path, json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=30) as res:
@@ -90,22 +115,31 @@ def sync():
     """ดึงเฉพาะงวดที่ยังไม่มี คืนค่าจำนวนงวดที่เพิ่ม"""
     init_db()
     have = {d for d, in query("SELECT DISTINCT date FROM result")}
+    # ผล N3 อาจประกาศช้ากว่า จึงดึงงวดที่ยังขาด N3 ซ้ำจนกว่าจะครบ
+    done = {d for d in have if d < N3_START} | {d for d, in query("SELECT date FROM result WHERE prize = 'n3_straight3'")}
     # ดึงทุกปีเสมอ (ราว 10 คำขอ) เพื่อเติมงวดที่เคยขาดได้เอง
     this_year = datetime.now(timezone(timedelta(hours=7))).year
     added = 0
     with ThreadPoolExecutor(4) as pool:  # 4 คำขอพร้อมกัน: เร็วขึ้นโดยไม่รบกวนเซิร์ฟเวอร์ของสำนักงานสลากฯ
         years = pool.map(lambda y: post("lottery/getPeriodsByYear", {"year": str(y), "type": "CHECKED"}),
                          range(FIRST_YEAR, this_year + 1))
-        dates = sorted({p["date"] for r in years for p in (r or {}).get("result") or []} - have)
+        dates = sorted({p["date"] for r in years for p in (r or {}).get("result") or []} - done)
         for date, res in zip(dates, pool.map(fetch_draw, dates)):
             try:
-                rows = parse_draw(date, res["result"]["data"])
+                result = res["result"]
+                rows = parse_draw(date, result["data"])
             except (ValueError, KeyError, TypeError) as e:
                 print(f"ข้ามงวด {date}: {e!r}")
                 continue
+            if date >= N3_START:
+                number = {p: n for _, p, _, n, _ in rows}
+                try:
+                    rows += parse_n3(date, result["n3"], number["first"], number["last2"])
+                except (ValueError, KeyError, TypeError) as e:
+                    print(f"งวด {date} ยังไม่มีผล N3 ที่ใช้ได้: {e!r}")
             with closing(sqlite3.connect(DB)) as con, con:
                 con.executemany("INSERT OR IGNORE INTO result VALUES(?,?,?,?,?)", rows)
-            added += 1
+            added += date not in have
     return added
 
 
@@ -115,18 +149,32 @@ def draw_dates():
     return [d for d, in query("SELECT DISTINCT date FROM result ORDER BY date DESC")]
 
 
-def check(date, ticket):
-    rows = query(
-        """SELECT prize, number, price FROM result WHERE date = ?1 AND number = CASE prize
-           WHEN 'last3f' THEN substr(?2, 1, 3) WHEN 'last3b' THEN substr(?2, -3)
-           WHEN 'last2' THEN substr(?2, -2) ELSE ?2 END""", (date, ticket))
-    return [{"prize": PRIZES[p][0], "number": n, "price": price} for p, n, price in rows]
+def draw(date):
+    """ผลทุกรางวัลของงวด"""
+    prizes = {}
+    for prize, number, price in query("SELECT prize, number, price FROM result WHERE date = ? ORDER BY prize, number", (date,)):
+        prizes.setdefault(prize, {"key": prize, "prize": NAMES[prize], "price": price, "numbers": []})["numbers"].append(number)
+    return [prizes[p] for p in NAMES if p in prizes]
+
+
+def check(date, ticket, kind="l6"):
+    """l6: เลข 6 หลักตรวจครบทุกรางวัล ส่วน 2-3 หลักเทียบเฉพาะรางวัลที่มีจำนวนหลักเท่ากัน
+    n3: เลข 3 หลัก หรือหมายเลขสลากเต็ม 12 หลัก (3 หลักแรกคือเลขที่ซื้อ) ถ้าจะตรวจรางวัลพิเศษด้วย"""
+    if kind == "n3":
+        match = """number = CASE prize WHEN 'n3_straight3' THEN substr(?2, 1, 3) WHEN 'n3_shuffle3' THEN substr(?2, 1, 3)
+                   WHEN 'n3_straight2' THEN substr(?2, 2, 2) WHEN 'n3_special' THEN ?2 END"""
+    else:
+        match = """prize NOT LIKE 'n3%' AND (length(?2) = 6 OR length(number) = length(?2)) AND number = CASE prize
+                   WHEN 'last3f' THEN substr(?2, 1, 3) WHEN 'last3b' THEN substr(?2, -3)
+                   WHEN 'last2' THEN substr(?2, -2) ELSE ?2 END"""
+    rows = query(f"SELECT prize, number, price FROM result WHERE date = ?1 AND {match}", (date, ticket))
+    return [{"key": p, "prize": NAMES[p], "number": n, "price": price} for p, n, price in rows]
 
 
 def search(number):
     """เลขที่ตรงทั้งตัว หรือเป็นเลขลงท้ายของรางวัลที่ 1"""
     rows = query("""SELECT date, prize, number FROM result
-                    WHERE number = ?1 OR (prize = 'first' AND substr(number, -length(?1)) = ?1)
+                    WHERE prize NOT LIKE 'n3%' AND (number = ?1 OR (prize = 'first' AND substr(number, -length(?1)) = ?1))
                     ORDER BY date DESC""", (number,))
     return [{"date": d, "prize": PRIZES[p][0], "number": n} for d, p, n in rows]
 

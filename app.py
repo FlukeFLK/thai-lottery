@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
 import lottery
@@ -53,7 +53,7 @@ async def rate_limit(request: Request, call_next):
     return await call_next(request)
 
 
-Ticket = Annotated[str, Query(pattern="^[0-9]{6}$")]
+Ticket = Annotated[str, Query(pattern="^[0-9]{2,12}$")]
 Prize = Literal[tuple(lottery.PRIZES)]
 Kind = Literal[tuple(lottery.STATS)]
 
@@ -71,8 +71,11 @@ def meta():
 
 
 @app.get("/api/check")
-def check(date: Annotated[str, Query(pattern=r"^\d{4}-\d\d-\d\d$")], ticket: Annotated[list[Ticket], Query(max_length=100)]):
-    return [{"ticket": t, "wins": lottery.check(date, t)} for t in ticket]
+def check(date: Annotated[str, Query(pattern=r"^\d{4}-\d\d-\d\d$")], ticket: Annotated[list[Ticket], Query(max_length=100)],
+          kind: Literal[tuple(lottery.TICKET_DIGITS)] = "l6"):
+    if any(len(t) not in lottery.TICKET_DIGITS[kind] for t in ticket):
+        raise HTTPException(422, "จำนวนหลักไม่ถูกต้อง")
+    return {"draw": lottery.draw(date), "tickets": [{"ticket": t, "wins": lottery.check(date, t, kind)} for t in ticket]}
 
 
 @app.get("/api/search")
