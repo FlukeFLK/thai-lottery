@@ -35,9 +35,17 @@ async def lifespan(_):
     task.cancel()
 
 
+class Assets(StaticFiles):
+    """ชื่อไฟล์มีแฮชของเนื้อหา เบราว์เซอร์จึงเก็บไว้ได้ตลอดโดยไม่ต้องถามซ้ำ"""
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 app = FastAPI(title="ThaiLottery", lifespan=lifespan)
 app.add_middleware(GZipMiddleware)
-app.mount("/assets", StaticFiles(directory=STATIC / "assets", check_dir=False))
+app.mount("/assets", Assets(directory=STATIC / "assets", check_dir=False))
 
 RATE_LIMIT = 120  # คำขอ API ต่อนาทีต่อ IP
 hits = Counter()
@@ -92,7 +100,9 @@ def check(date: Date, ticket: Annotated[list[Ticket], Query(max_length=100)],
           kind: Literal[tuple(lottery.TICKET_DIGITS)] = "l6"):
     if any(len(t) not in lottery.TICKET_DIGITS[kind] for t in ticket):
         raise HTTPException(422, "จำนวนหลักไม่ถูกต้อง")
-    return [{"ticket": t, "wins": lottery.check(date, t, kind)} for t in ticket]
+    if not lottery.draw(date):  # ไม่มีข้อมูลงวดนี้ ต่างจากไม่ถูกรางวัล
+        raise HTTPException(404, "ไม่มีผลของงวดนี้")
+    return lottery.check(date, ticket, kind)
 
 
 @app.get("/api/search")

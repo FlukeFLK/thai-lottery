@@ -9,7 +9,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 import lottery
-from app import RATE_LIMIT, app, hits
+from app import RATE_LIMIT, STATIC, app, hits
 
 
 def draw(first="123456", last2="99"):
@@ -50,7 +50,7 @@ class LotteryTest(unittest.TestCase):
         con.close()
 
     def wins(self, date, ticket):
-        return sorted(w["price"] for w in lottery.check(date, ticket))
+        return sorted(w["price"] for w in lottery.check(date, [ticket])[0]["wins"])
 
     def test_check(self):
         self.assertEqual(self.wins("2026-01-02", "123456"), [4000, 4000, 6000000])  # ถูกหลายรางวัลพร้อมกัน
@@ -73,7 +73,7 @@ class LotteryTest(unittest.TestCase):
 
     def test_n3(self):
         def wins(ticket):
-            return sorted(w["key"] for w in lottery.check("2026-01-02", ticket, "n3"))
+            return sorted(w["key"] for w in lottery.check("2026-01-02", [ticket], "n3")[0]["wins"])
         search = lottery.search("456")
         self.add_n3()
         self.assertEqual(wins("456"), ["n3_straight3"])
@@ -89,6 +89,8 @@ class LotteryTest(unittest.TestCase):
         for first, last2 in (("123457", "99"), ("123456", "98")):
             with self.assertRaises(ValueError):
                 lottery.parse_n3("2026-01-02", N3, first, last2)
+        with self.assertRaises(ValueError):  # รางวัลพิเศษยังไม่ประกาศ ต้องดึงใหม่รอบหน้า
+            lottery.parse_n3("2026-01-02", N3 | {"special": {"price": "0", "number": []}}, "123456", "99")
         triple = {k: {"price": "100.00", "number": [{"value": n}] if n else []}
                   for k, n in (("straight3", "777"), ("shuffle3", None), ("straight2", "99"), ("special", "777000000001"))}
         self.assertEqual(len(lottery.parse_n3("2026-01-02", triple, "123777", "99")), 3)  # เลขตองไม่มีสลับหลัก
@@ -101,13 +103,62 @@ class LotteryTest(unittest.TestCase):
             if "Periods" in path:
                 return {"result": [{"date": d} for d in dates]}
             return {"result": result}
-        with patch("lottery.post", post), patch("builtins.print"):
+        with patch("lottery.post", post), self.assertLogs("lottery", "WARNING"):
             self.assertEqual(lottery.sync(), 1)  # งวดใหม่เข้าได้แม้ N3 ยังไม่มา
             self.assertEqual(len(lottery.draw("2026-02-01")), 9)
             result["n3"] = N3
             self.assertEqual(lottery.sync(), 0)
         for d in dates:
             self.assertEqual(len(lottery.draw(d)), 13)
+
+    def test_sync_rejects_draw_that_contradicts_n3(self):
+        # GLO เคยส่งข้อมูลทดสอบที่รูปแบบถูกแต่ N3 ไม่ตรง ต้องไม่เก็บ และต้องรับผลจริงที่ตามมา
+        result = {"data": draw("605203", "01"), "n3": N3}
+
+        def post(path, body):
+            return {"result": [{"date": "2026-02-01"}] if "Periods" in path else result}
+        with patch("lottery.post", post):
+            with self.assertLogs("lottery", "WARNING"):
+                self.assertEqual(lottery.sync(), 0)
+            self.assertEqual(lottery.draw("2026-02-01"), [])
+            result["data"] = draw()
+            self.assertEqual(lottery.sync(), 1)
+        self.assertEqual(lottery.draw("2026-02-01")[0]["numbers"], ["123456"])
+
+    def test_sync_replaces_draw_stored_before_n3(self):
+        # ผลปลอมที่มาก่อน N3 ต้องถูกผลจริงทับ รวมถึงคำทำนายที่แคชไว้
+        result = {"data": draw("605203", "01"), "n3": None}
+
+        def post(path, body):
+            return {"result": [{"date": "2026-02-01"}] if "Periods" in path else result}
+        with patch("lottery.post", post), self.assertLogs("lottery", "WARNING"):
+            self.assertEqual(lottery.sync(), 1)
+            before = lottery.predict("last2")
+            result.update(data=draw(), n3=N3)
+            self.assertEqual(lottery.sync(), 0)
+        self.assertEqual(lottery.draw("2026-02-01")[0]["numbers"], ["123456"])
+        self.assertEqual(self.wins("2026-02-01", "605203"), [])
+        self.assertNotEqual(before, lottery.predict("last2"))
+
+    def test_sync_continues_past_failing_draw(self):
+        def post(path, body):
+            if "Periods" in path:
+                return {"result": [{"date": "2026-02-01"}, {"date": "2026-02-16"}]}
+            if body["date"] == "01":
+                raise OSError("GLO ล่ม")
+            return {"result": {"data": draw(), "n3": N3}}
+        with patch("lottery.post", post), self.assertLogs("lottery", "WARNING"):
+            lottery.sync()
+        self.assertEqual(lottery.draw("2026-02-01"), [])
+        self.assertEqual(len(lottery.draw("2026-02-16")), 13)
+
+    def test_near1_picks_are_unique(self):
+        for i in range(5):  # ดันให้ 111115 กับ 111117 ติดอันดับ ซึ่งมี 111116 ร่วมกัน
+            self.add(f"2026-03-0{i + 1}", draw("111115"))
+            self.add(f"2026-04-0{i + 1}", draw("111117"))
+        numbers = [p["number"] for p in lottery.predict("near1")["picks"]]
+        self.assertIn("111116", numbers)
+        self.assertEqual((len(numbers), len(set(numbers))), (10, 10))
 
     def test_rejects_bad_draws(self):
         for bad in (draw(last2="199"), draw() | {"near1": draw("555555")["near1"]}, draw() | {"second": draw()["first"]}):
@@ -144,6 +195,16 @@ class LotteryTest(unittest.TestCase):
             "date": "2026-01-17", "first": ["000000"], "last2": ["56"], "last3f": ["123", "777"], "last3b": ["456", "888"]})
         for bad in ("check?date=2026-01-02&ticket=12345", "check?date=2026-01-02&ticket=123456&kind=n3", "search?number=1", "stats?kind=x", "predict?prize=x", "value?tickets=0"):
             self.assertEqual(web.get("/api/" + bad).status_code, 422, bad)
+
+    def test_check_unknown_draw_is_not_a_loss(self):
+        self.assertEqual(TestClient(app).get("/api/check?date=2099-01-01&ticket=123456").status_code, 404)
+
+    def test_assets_are_cached_but_index_is_not(self):
+        web = TestClient(app)
+        asset = next((STATIC / "assets").glob("*.js")).name
+        self.assertIn("immutable", web.get(f"/assets/{asset}").headers["cache-control"])
+        self.assertNotIn("cache-control", web.get("/assets/missing.js").headers)
+        self.assertEqual(web.get("/").headers["cache-control"], "no-cache")
 
     def test_rate_limit(self):
         web = TestClient(app)

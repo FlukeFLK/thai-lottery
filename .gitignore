@@ -1,4 +1,5 @@
 __pycache__/
+.venv/
 # สร้างใหม่ได้ด้วย python lottery.py
 *.db
 *.db-wal

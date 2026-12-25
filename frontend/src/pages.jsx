@@ -1,6 +1,6 @@
 import { Calculator, ChartColumn, Search, TicketCheck, WandSparkles } from 'lucide-react'
 import { useState } from 'react'
-import { baht, day, pct, useApi } from './lib.js'
+import { baht, day, isPartial, pct, totalPrize, useApi } from './lib.js'
 import { Async, Button, Field, Heading, Note, Num, Panel, Select, Soft, Table } from './ui.jsx'
 
 const options = map => Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v}</option>)
@@ -24,11 +24,12 @@ function Check({ meta, params }) {
 
   const submit = e => {
     e.preventDefault()
-    const list = text.trim().split(/[\s,]+/)
-    const bad = list.length > 100 || list.some(t => !format.test(t))
+    const list = text.split(/[\s,]+/).filter(Boolean)
+    const bad = !list.length || list.length > 100 || list.some(t => !format.test(t))
     setInvalid(bad)
     setTickets(bad ? [] : list)
   }
+  const prizes = draw.data?.filter(p => p.key.startsWith('n3_') === (kind === 'n3'))
   const hits = new Set((result.data ?? []).flatMap(r => r.wins).map(w => w.key + w.number))
 
   return (
@@ -39,36 +40,34 @@ function Check({ meta, params }) {
         <Field label={hint} className="sm:col-span-2"><textarea value={text} onChange={e => setText(e.target.value)} rows="2" inputMode="numeric" required aria-invalid={invalid} placeholder={sample} className="field text-lg tracking-wider" /></Field>
         <Button className="sm:col-span-2 sm:justify-self-start">ตรวจรางวัล</Button>
       </form>
+      {/* ให้โปรแกรมอ่านหน้าจออ่านเฉพาะผลตรวจ ไม่ใช่เลขรางวัลทั้งงวด */}
       <div aria-live="polite">
         {invalid && <Note>เลขไม่ถูกรูปแบบ: {hint} ไม่เกิน 100 เลข</Note>}
-        <Async state={draw}>{all => {
-          const prizes = all.filter(p => p.key.startsWith('n3_') === (kind === 'n3'))
-          if (!prizes.length) return <Note>งวดนี้ไม่มีผลสลาก N3 (เริ่มงวด 1 พ.ย. 2567 และผลงวดใหม่อาจประกาศช้ากว่า)</Note>
-          return (
-            <>
-              {tickets.length > 0 && <Async state={result}>{r => <Wins results={r} kind={kind} prizes={prizes.length} />}</Async>}
-              <Heading>ผลทุกรางวัล งวด {day(date)}</Heading>
-              <div className="space-y-3">
-                {prizes.map(p => (
-                  <div key={p.key} className="rounded-xl bg-raised/60 p-4">
-                    <p className="mb-2 flex flex-wrap justify-between gap-x-4"><b className="font-medium">{p.prize}</b><span className="text-sm text-gold">{baht(p.price)}</span></p>
-                    <div className={`flex flex-wrap gap-x-3 gap-y-1 tabular-nums ${p.numbers.length < 3 ? 'text-2xl font-semibold tracking-wider' : 'tracking-wide'}`}>
-                      {p.numbers.map((n, i) => hits.has(p.key + n) ? <mark key={i} className="gold rounded-md px-2">{n}</mark> : <span key={i}>{n}</span>)}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </>
-          )
-        }}</Async>
+        {prizes?.length === 0 && <Note>งวดนี้ไม่มีผลสลาก N3 (เริ่มงวด 1 พ.ย. 2567 และผลงวดใหม่อาจประกาศช้ากว่า)</Note>}
+        {prizes?.length > 0 && tickets.length > 0 && <Async state={result}>{r => <Wins results={r} kind={kind} prizes={prizes.length} />}</Async>}
       </div>
+      <Async state={draw}>{() => prizes.length > 0 && (
+        <>
+          <Heading>ผลทุกรางวัล งวด {day(date)}</Heading>
+          <div className="space-y-3">
+            {prizes.map(p => (
+              <div key={p.key} className="rounded-xl bg-raised/60 p-4">
+                <p className="mb-2 flex flex-wrap justify-between gap-x-4"><b className="font-medium">{p.prize}</b><span className="text-sm text-gold">{baht(p.price)}</span></p>
+                <div className={`flex flex-wrap gap-x-3 gap-y-1 tabular-nums ${p.numbers.length < 3 ? 'text-2xl font-semibold tracking-wider' : 'tracking-wide'}`}>
+                  {p.numbers.map((n, i) => hits.has(p.key + n) ? <mark key={i} className="gold rounded-md px-2">{n}</mark> : <span key={i}>{n}</span>)}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}</Async>
     </Panel>
   )
 }
 
 function Wins({ results, kind, prizes }) {
-  const partial = t => kind === 'l6' && t.length < 6 // เลขบางส่วนยังไม่ใช่สลากทั้งใบ จึงไม่รวมเป็นเงินที่ได้
-  const total = results.filter(r => !partial(r.ticket)).flatMap(r => r.wins).reduce((s, w) => s + w.price, 0)
+  const partial = t => isPartial(kind, t)
+  const total = totalPrize(kind, results)
   const miss = t => partial(t) ? `ไม่ตรงกับรางวัลเลข ${t.length} ตัว`
     : kind === 'n3' && t.length === 3 ? 'ไม่ถูกรางวัล (ยังไม่ได้ตรวจรางวัลพิเศษ)' : `ไม่ถูกรางวัล (ตรวจครบ ${prizes} รางวัล)`
   return (

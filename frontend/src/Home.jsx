@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Flame, Hourglass, LayoutGrid, Sparkles, Ticket } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useRef, useState } from 'react'
-import { day, useApi } from './lib.js'
+import { day, useApi, useWide } from './lib.js'
 import { PAGES } from './pages.jsx'
 import { Async, Balls } from './ui.jsx'
 import Wheel from './Wheel.jsx'
@@ -80,10 +80,12 @@ function Recent({ draws }) {
 /** แผงขวา: เลขเด่นจากสถิติเลขท้าย 2 ตัว */
 export function Highlights() {
   const [tab, setTab] = useState('hot')
-  const state = useApi('stats', { kind: 'last2' })
+  const wide = useWide()
+  const state = useApi('stats', wide ? { kind: 'last2' } : null) // จอเล็กไม่แสดงแผงนี้ จึงไม่ต้องโหลด
   const TABS = { hot: ['ออกบ่อย', Flame, n => n.count], cold: ['ไม่ออกนาน', Hourglass, n => n.ago ?? Infinity] }
+  if (!wide) return null
   return (
-    <aside className="card sticky top-24 hidden max-h-[calc(100vh-7rem)] w-72 shrink-0 self-start overflow-y-auto p-4 2xl:block" aria-label="เลขเด่น">
+    <aside className="card sticky top-24 max-h-[calc(100vh-7rem)] w-72 shrink-0 self-start overflow-y-auto p-4" aria-label="เลขเด่น">
       <h2 className="font-semibold">เลขท้าย 2 ตัว</h2>
       <div className="my-3 grid grid-cols-2 gap-1 rounded-xl bg-bg p-1">
         {Object.entries(TABS).map(([id, [label, Icon]]) => (

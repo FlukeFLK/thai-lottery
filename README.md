@@ -44,17 +44,18 @@ python -m uvicorn app:app
 | `app.py` | API และเซิร์ฟเวอร์เว็บ (FastAPI) |
 | `frontend/` | หน้าเว็บ (React, Vite, Tailwind CSS) |
 | `static/` | หน้าเว็บที่ build แล้ว ห้ามแก้โดยตรง |
-| `test_lottery.py` | เทสต์ฝั่งเซิร์ฟเวอร์ |
+| `test_lottery.py` | เทสต์ฝั่งเซิร์ฟเวอร์ (เทสต์หน้าเว็บอยู่ใน `frontend/src/`) |
 | `render.yaml` | ค่าสำหรับนำขึ้น Render (ยังไม่เคยลองกับโฮสต์จริง) |
 
 เมื่อเปิดเว็บแล้ว ดูรายการ API ได้ที่ http://127.0.0.1:8000/docs
 
 ## แก้โค้ด
 
-รันเทสต์:
+รันเทสต์ (บรรทัดที่สองต้องมี Node.js และรัน `npm install` ใน `frontend` ก่อน):
 
 ```bash
 python -m unittest
+npm --prefix frontend test
 ```
 
 แก้หน้าเว็บต้องมี [Node.js](https://nodejs.org) 22 ขึ้นไป เปิดเซิร์ฟเวอร์ Python ไว้ แล้วเปิดอีกหน้าต่างหนึ่ง:

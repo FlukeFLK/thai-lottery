@@ -1,5 +1,6 @@
 """ฐานข้อมูลและการคำนวณทั้งหมด (ไม่ผูกกับเว็บ) — รัน `python lottery.py` เพื่อดึงงวดใหม่"""
 import json
+import logging
 import sqlite3
 import urllib.request
 from collections import Counter
@@ -11,6 +12,7 @@ from heapq import nlargest
 from itertools import permutations
 from pathlib import Path
 
+log = logging.getLogger(__name__)
 DB = Path(__file__).with_name("lottery.db")
 API = "https://www.glo.or.th/api/"
 FIRST_YEAR = 2016  # API ทางการมีข้อมูลตั้งแต่งวด 2016-12-30
@@ -95,9 +97,19 @@ def parse_n3(date, n3, first, last2):
     three = first[-3:]
     if (numbers["n3_straight3"] != [three] or numbers["n3_straight2"] != [last2]
             or sorted(numbers["n3_shuffle3"]) != sorted({"".join(p) for p in permutations(three)} - {three})
+            or len(numbers["n3_special"]) != 1  # อาจประกาศช้ากว่ารางวัลอื่น ยังไม่มีถือว่ายังไม่ครบ
             or not all(len(n) == 12 and n.isascii() and n.isdigit() and n.startswith(three) for n in numbers["n3_special"])):
         raise ValueError("n3: ไม่ตรงกับผลสลาก 6 หลัก")
     return rows
+
+
+def n3_conflicts(n3, first, last2):
+    """ผล N3 ที่ประกาศแล้วขัดกับสลาก 6 หลัก แปลว่าข้อมูลทั้งงวดเชื่อไม่ได้ (ยังไม่ประกาศไม่นับว่าขัด)"""
+    for key, want in (("straight3", first[-3:]), ("straight2", last2)):
+        got = [x["value"] for x in ((n3 or {}).get(key) or {}).get("number") or []]
+        if got and got != [want]:
+            return True
+    return False
 
 
 def post(path, body):
@@ -124,21 +136,25 @@ def sync():
         years = pool.map(lambda y: post("lottery/getPeriodsByYear", {"year": str(y), "type": "CHECKED"}),
                          range(FIRST_YEAR, this_year + 1))
         dates = sorted({p["date"] for r in years for p in (r or {}).get("result") or []} - done)
-        for date, res in zip(dates, pool.map(fetch_draw, dates)):
+        for date, job in [(d, pool.submit(fetch_draw, d)) for d in dates]:
             try:
-                result = res["result"]
+                result = job.result()["result"]
                 rows = parse_draw(date, result["data"])
-            except (ValueError, KeyError, TypeError) as e:
-                print(f"ข้ามงวด {date}: {e!r}")
+                number = {p: n for _, p, _, n, _ in rows}
+                if date >= N3_START and n3_conflicts(result.get("n3"), number["first"], number["last2"]):
+                    raise ValueError("ผล N3 ขัดกับผลสลาก 6 หลัก")
+            except Exception as e:  # รวมเน็ตหรือ API ล่ม: งวดเดียวที่เสียต้องไม่กันงวดอื่น รอบหน้าลองใหม่
+                log.warning("ข้ามงวด %s: %r", date, e)
                 continue
             if date >= N3_START:
-                number = {p: n for _, p, _, n, _ in rows}
                 try:
                     rows += parse_n3(date, result["n3"], number["first"], number["last2"])
                 except (ValueError, KeyError, TypeError) as e:
-                    print(f"งวด {date} ยังไม่มีผล N3 ที่ใช้ได้: {e!r}")
+                    log.warning("งวด %s ยังไม่มีผล N3 ที่ใช้ได้: %r", date, e)
             with closing(sqlite3.connect(DB)) as con, con:
-                con.executemany("INSERT OR IGNORE INTO result VALUES(?,?,?,?,?)", rows)
+                # REPLACE: งวดที่ยังไม่มี N3 อาจเป็นข้อมูลทดสอบ ผลที่มาทีหลังต้องทับได้
+                con.executemany("INSERT OR REPLACE INTO result VALUES(?,?,?,?,?)", rows)
+            _predict.cache_clear()  # ผลของงวดเดิมอาจเปลี่ยน
             added += date not in have
     return added
 
@@ -167,8 +183,9 @@ def recent(limit=12):
     return list(draws.values())
 
 
-def check(date, ticket, kind="l6"):
-    """l6: เลข 6 หลักตรวจครบทุกรางวัล ส่วน 2-3 หลักเทียบเฉพาะรางวัลที่มีจำนวนหลักเท่ากัน
+def check(date, tickets, kind="l6"):
+    """คืนผลของแต่ละเลขตามลำดับที่ส่งมา
+    l6: เลข 6 หลักตรวจครบทุกรางวัล ส่วน 2-3 หลักเทียบเฉพาะรางวัลที่มีจำนวนหลักเท่ากัน
     n3: เลข 3 หลัก หรือหมายเลขสลากเต็ม 12 หลัก (3 หลักแรกคือเลขที่ซื้อ) ถ้าจะตรวจรางวัลพิเศษด้วย"""
     if kind == "n3":
         match = """number = CASE prize WHEN 'n3_straight3' THEN substr(?2, 1, 3) WHEN 'n3_shuffle3' THEN substr(?2, 1, 3)
@@ -177,8 +194,11 @@ def check(date, ticket, kind="l6"):
         match = """prize NOT LIKE 'n3%' AND (length(?2) = 6 OR length(number) = length(?2)) AND number = CASE prize
                    WHEN 'last3f' THEN substr(?2, 1, 3) WHEN 'last3b' THEN substr(?2, -3)
                    WHEN 'last2' THEN substr(?2, -2) ELSE ?2 END"""
-    rows = query(f"SELECT prize, number, price FROM result WHERE date = ?1 AND {match}", (date, ticket))
-    return [{"key": p, "prize": NAMES[p], "number": n, "price": price} for p, n, price in rows]
+    with closing(sqlite3.connect(DB)) as con:
+        return [{"ticket": t, "wins": [
+            {"key": p, "prize": NAMES[p], "number": n, "price": price}
+            for p, n, price in con.execute(f"SELECT prize, number, price FROM result WHERE date = ?1 AND {match}", (date, t))
+        ]} for t in tickets]
 
 
 def search(number):
@@ -220,9 +240,11 @@ def _predict(prize, k, _latest):  # _latest ทำให้แคชหมดอ
     _, count, digits, _ = PRIZES[prize]
     chance = count / 10 ** digits
     if prize == "near1":  # เลขข้างเคียงถูกกำหนดโดยรางวัลที่ 1 เสมอ
-        picks = [{"number": n, "score": p["score"]}
-                 for p in _predict("first", k // 2, _latest)["picks"] for n in sorted(near(p["number"]))]
-        return {"chance": chance, "picks": picks, "backtest": None}
+        scores = {}
+        for p in _predict("first", k, _latest)["picks"]:
+            for n in sorted(near(p["number"])):
+                scores.setdefault(n, p["score"])  # เลขห่างกัน 2 มีเลขข้างเคียงร่วมกัน
+        return {"chance": chance, "picks": [{"number": n, "score": s} for n, s in list(scores.items())[:k]], "backtest": None}
 
     draws = {}
     for date, n in query("SELECT date, number FROM result WHERE prize = ? ORDER BY date", (prize,)):
@@ -259,4 +281,5 @@ def value(tickets):
 
 
 if __name__ == "__main__":
-    print(f"เพิ่ม {sync()} งวด รวม {len(draw_dates())} งวด")
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    log.info("เพิ่ม %s งวด รวม %s งวด", sync(), len(draw_dates()))
