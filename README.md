@@ -66,3 +66,7 @@ npm run dev
 ```
 
 เมื่อแก้เสร็จให้รัน `npm run build` ก่อน commit เพื่ออัปเดตไฟล์ใน `static/`
+
+## License
+
+โค้ดใช้สัญญาอนุญาต [MIT](LICENSE) ส่วนฟอนต์ Prompt ใน `static/assets/` ใช้ [SIL Open Font License](https://openfontlicense.org)
