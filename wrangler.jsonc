@@ -1,0 +1,6 @@
+{
+  // Cloudflare เผยแพร่เฉพาะโฟลเดอร์ static ที่ build แล้ว ไม่ต้องมีคำสั่ง build
+  "name": "lektong-thailottery",
+  "compatibility_date": "2026-12-17",
+  "assets": { "directory": "./static" }
+}

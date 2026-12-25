@@ -28,7 +28,13 @@ python -m uvicorn app:app
 
 แล้วเปิด http://127.0.0.1:8000
 
-`python lottery.py` ดึงผลรางวัลทั้งหมดมาสร้าง `lottery.db` ใช้เวลาไม่กี่สิบวินาที และรันซ้ำได้เมื่ออยากอัปเดตทันที
+`python lottery.py` สร้าง `lottery.db` จากข้อมูลใน `static/data/` ดึงงวดที่ยังขาด แล้วเขียนไฟล์ข้อมูลของหน้าเว็บใหม่ รันซ้ำได้เมื่ออยากอัปเดตทันที
+
+## นำขึ้น Cloudflare
+
+หน้าเว็บอ่านข้อมูลจากไฟล์ใน `static/` อย่างเดียว จึงเผยแพร่เป็น static assets บน Cloudflare Workers ได้โดยไม่ต้องมีเซิร์ฟเวอร์ Python ค่าอยู่ใน `wrangler.jsonc` เมื่อเชื่อม repository กับ Workers Builds ให้ตั้ง root directory เป็น `/` เว้น build command ว่าง และใช้ deploy command `npx wrangler deploy`
+
+GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดใหม่ทุกวันช่วง 16:30–20:30 น. และ commit เมื่อข้อมูลเปลี่ยน แล้ว Cloudflare จะเผยแพร่ให้เอง
 
 ## ข้อมูลมาจากไหน
 
@@ -43,7 +49,8 @@ python -m uvicorn app:app
 | `lottery.py` | ดึงข้อมูล ฐานข้อมูล และการคำนวณทั้งหมด |
 | `app.py` | API และเซิร์ฟเวอร์เว็บ (FastAPI) |
 | `frontend/` | หน้าเว็บ (React, Vite, Tailwind CSS) |
-| `static/` | หน้าเว็บที่ build แล้ว ห้ามแก้โดยตรง |
+| `static/` | หน้าเว็บที่ build แล้ว และข้อมูลจาก `lottery.py` ใน `static/data/` ห้ามแก้โดยตรง |
+| `wrangler.jsonc` | ค่าสำหรับนำขึ้น Cloudflare |
 | `test_lottery.py` | เทสต์ฝั่งเซิร์ฟเวอร์ (เทสต์หน้าเว็บอยู่ใน `frontend/src/`) |
 | `render.yaml` | ค่าสำหรับนำขึ้น Render (ยังไม่เคยลองกับโฮสต์จริง) |
 

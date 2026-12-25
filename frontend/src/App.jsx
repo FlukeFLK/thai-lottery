@@ -1,7 +1,7 @@
 import { Clover, House, Search } from 'lucide-react'
 import { MotionConfig, motion } from 'motion/react'
 import Home, { Highlights } from './Home.jsx'
-import { useApi, useRoute } from './lib.js'
+import { useData, useRoute } from './lib.js'
 import { PAGES } from './pages.jsx'
 import { Async } from './ui.jsx'
 
@@ -9,7 +9,7 @@ const NAV = [['', { label: 'หน้าแรก', icon: House }], ...Object.en
 
 export default function App() {
   const route = useRoute()
-  const meta = useApi('meta')
+  const meta = useData('meta')
   const page = PAGES[route.page] ? route.page : ''
   const View = PAGES[page]?.view
   return (

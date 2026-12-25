@@ -1,0 +1,26 @@
+name: ดึงผลงวดใหม่
+on:
+  schedule:
+    - cron: "30 9-13 * * *" # ทุกวัน 16:30–20:30 น. เวลาไทย งวดที่เลื่อนวันจึงไม่ตกหล่น
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: update
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python lottery.py
+      - name: commit เมื่อข้อมูลเปลี่ยน
+        run: |
+          git add static/data
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update lottery results"
+          git push

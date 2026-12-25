@@ -4,7 +4,7 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  server: { proxy: { '/api': 'http://127.0.0.1:8000' } },
-  // build ลงโฟลเดอร์ที่ FastAPI เสิร์ฟ เครื่องที่รันเว็บจึงไม่ต้องมี Node
-  build: { outDir: '../static', emptyOutDir: true },
+  server: { proxy: { '/data': 'http://127.0.0.1:8000' } },
+  // build ลงโฟลเดอร์ที่เผยแพร่ ไม่ล้างทั้งโฟลเดอร์เพราะ static/data มาจาก lottery.py (npm run build ล้างแค่ assets)
+  build: { outDir: '../static', emptyOutDir: false },
 })

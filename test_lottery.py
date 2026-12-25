@@ -152,6 +152,19 @@ class LotteryTest(unittest.TestCase):
         self.assertEqual(lottery.draw("2026-02-01"), [])
         self.assertEqual(len(lottery.draw("2026-02-16")), 13)
 
+    def test_export_can_rebuild_the_database(self):
+        # GitHub Actions เริ่มจากฐานข้อมูลว่างทุกครั้ง ข้อมูลต้องไม่หายแม้ GLO ล่ม
+        self.add_n3()
+        before = lottery.all_draws()
+        with tempfile.TemporaryDirectory() as tmp, patch("lottery.SITE_DATA", Path(tmp) / "data"):
+            lottery.export()
+            lottery.DB = Path(tmp) / "new.db"
+            with patch("lottery.post", side_effect=OSError), self.assertRaises(OSError):
+                lottery.update()
+            self.assertEqual(lottery.all_draws(), before)
+            self.assertEqual(sorted(p.name for p in lottery.SITE_DATA.iterdir()),
+                             ["draws.json", "meta.json", "predict.json", "recent.json", "stats.json"])
+
     def test_near1_picks_are_unique(self):
         for i in range(5):  # ดันให้ 111115 กับ 111117 ติดอันดับ ซึ่งมี 111116 ร่วมกัน
             self.add(f"2026-03-0{i + 1}", draw("111115"))
@@ -204,7 +217,8 @@ class LotteryTest(unittest.TestCase):
         asset = next((STATIC / "assets").glob("*.js")).name
         self.assertIn("immutable", web.get(f"/assets/{asset}").headers["cache-control"])
         self.assertNotIn("cache-control", web.get("/assets/missing.js").headers)
-        self.assertEqual(web.get("/").headers["cache-control"], "no-cache")
+        for path in ("/", "/data/meta.json"):
+            self.assertEqual(web.get(path).headers["cache-control"], "no-cache")
 
     def test_rate_limit(self):
         web = TestClient(app)

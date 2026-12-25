@@ -1,6 +1,7 @@
 import { Calculator, ChartColumn, Search, TicketCheck, WandSparkles } from 'lucide-react'
 import { useState } from 'react'
-import { baht, day, isPartial, pct, totalPrize, useApi } from './lib.js'
+import { baht, day, pct, useData } from './lib.js'
+import { check, isPartial, prizesOf, search, totalPrize, value } from './lottery.js'
 import { Async, Button, Field, Heading, Note, Num, Panel, Select, Soft, Table } from './ui.jsx'
 
 const options = map => Object.entries(map).map(([k, v]) => <option key={k} value={k}>{v}</option>)
@@ -18,9 +19,10 @@ function Check({ meta, params }) {
   const [tickets, setTickets] = useState([])
   const [invalid, setInvalid] = useState(false)
   const [format, hint, sample] = TICKETS[kind]
-  const draw = useApi('draw', date ? { date } : null)
+  const draws = useData('draws')
+  const prizes = draws.data && prizesOf(draws.data[date], meta.names, kind)
   // เปลี่ยนงวดแล้วตรวจเลขชุดเดิมกับงวดใหม่ให้ทันที
-  const result = useApi('check', tickets.length ? [['date', date], ['kind', kind], ...tickets.map(t => ['ticket', t])] : null)
+  const results = prizes?.length ? tickets.map(ticket => ({ ticket, wins: check(prizes, ticket) })) : []
 
   const submit = e => {
     e.preventDefault()
@@ -29,8 +31,7 @@ function Check({ meta, params }) {
     setInvalid(bad)
     setTickets(bad ? [] : list)
   }
-  const prizes = draw.data?.filter(p => p.key.startsWith('n3_') === (kind === 'n3'))
-  const hits = new Set((result.data ?? []).flatMap(r => r.wins).map(w => w.key + w.number))
+  const hits = new Set(results.flatMap(r => r.wins).map(w => w.key + w.number))
 
   return (
     <Panel icon={TicketCheck} title="ตรวจรางวัล">
@@ -44,9 +45,9 @@ function Check({ meta, params }) {
       <div aria-live="polite">
         {invalid && <Note>เลขไม่ถูกรูปแบบ: {hint} ไม่เกิน 100 เลข</Note>}
         {prizes?.length === 0 && <Note>งวดนี้ไม่มีผลสลาก N3 (เริ่มงวด 1 พ.ย. 2567 และผลงวดใหม่อาจประกาศช้ากว่า)</Note>}
-        {prizes?.length > 0 && tickets.length > 0 && <Async state={result}>{r => <Wins results={r} kind={kind} prizes={prizes.length} />}</Async>}
+        {results.length > 0 && <Wins results={results} kind={kind} prizes={prizes.length} />}
       </div>
-      <Async state={draw}>{() => prizes.length > 0 && (
+      <Async state={draws}>{() => prizes.length > 0 && (
         <>
           <Heading>ผลทุกรางวัล งวด {day(date)}</Heading>
           <div className="space-y-3">
@@ -87,8 +88,8 @@ function Predict({ meta }) {
   const [prize, setPrize] = useState('last2')
   return (
     <Panel icon={WandSparkles} title="ทำนายงวดหน้า">
-      <Field label="รางวัล"><Select value={prize} onChange={e => setPrize(e.target.value)}>{options(meta.prizes)}</Select></Field>
-      <Async state={useApi('predict', { prize })}>{r => (
+      <Field label="รางวัล"><Select value={prize} onChange={e => setPrize(e.target.value)}>{Object.entries(meta.prizes).map(([k, [name]]) => <option key={k} value={k}>{name}</option>)}</Select></Field>
+      <Async state={useData('predict')}>{({ [prize]: r }) => (
         <>
           <Note>หวยออกแบบสุ่ม ทุกเลขมีโอกาสจริงเท่ากันคือ <b>{pct(r.chance)}</b> ต่องวด อันดับนี้มาจากความถี่ในอดีต ไม่ได้เพิ่มโอกาสถูก</Note>
           <Table heads={['เลขที่โมเดลเลือก', 'คะแนนจากสถิติ', 'โอกาสจริง']} rows={r.picks.map(p => [<Num>{p.number}</Num>, p.score.toFixed(2) + ' เท่า', pct(r.chance)])} />
@@ -118,7 +119,7 @@ function Stats({ meta }) {
   return (
     <Panel icon={ChartColumn} title="สถิติย้อนหลัง">
       <Field label="ประเภท"><Select value={kind} onChange={e => { setKind(e.target.value); setPicked(null) }}>{options(meta.stats)}</Select></Field>
-      <Async state={useApi('stats', { kind })}>{r => {
+      <Async state={useData('stats')}>{({ [kind]: r }) => {
         const two = r.numbers.length === 100
         const max = Math.max(1, ...r.numbers.map(n => n.count))
         const heads = ['เลข', 'ออก (ครั้ง)', 'ล่าสุด', 'ผ่านมาแล้ว (งวด)']
@@ -150,7 +151,7 @@ function Stats({ meta }) {
   )
 }
 
-function Find({ params }) {
+function Find({ meta, params }) {
   const q = /^[0-9]{2,6}$/.test(params.q) ? params.q : ''
   return (
     <Panel icon={Search} title="ค้นประวัติเลข">
@@ -160,34 +161,37 @@ function Find({ params }) {
       </form>
       <Soft>ค้นเลขที่ตรงทั้งตัวในทุกรางวัล และเลขลงท้ายของรางวัลที่ 1</Soft>
       <div aria-live="polite">
-        <Async state={useApi('search', q ? { number: q } : null)}>{r => r.length
-          ? <><Heading>พบ {q} จำนวน {r.length} ครั้ง</Heading><Table heads={['งวด', 'รางวัล', 'เลขที่ออก']} rows={r.map(x => [day(x.date), x.prize, <Num>{x.number}</Num>])} /></>
-          : <Note>ไม่พบเลข {q} ในฐานข้อมูล</Note>}</Async>
+        <Async state={useData(q ? 'draws' : null)}>{draws => {
+          const r = search(draws, meta.names, q)
+          return r.length
+            ? <><Heading>พบ {q} จำนวน {r.length} ครั้ง</Heading><Table heads={['งวด', 'รางวัล', 'เลขที่ออก']} rows={r.map(x => [day(x.date), x.prize, <Num>{x.number}</Num>])} /></>
+            : <Note>ไม่พบเลข {q} ในฐานข้อมูล</Note>
+        }}</Async>
       </div>
     </Panel>
   )
 }
 
-function Value() {
+function Value({ meta }) {
   const [tickets, setTickets] = useState('1')
   const valid = /^[0-9]+$/.test(tickets) && +tickets >= 1 && +tickets <= 10000
+  const r = valid && value(meta.prizes, meta.ticketPrice, +tickets)
   return (
     <Panel icon={Calculator} title="คำนวณความคุ้มค่า">
-      <Field label="จำนวนใบที่ซื้อ (ใบละ 80 บาท)"><input type="number" min="1" max="10000" value={tickets} onChange={e => setTickets(e.target.value)} aria-invalid={!valid} className="field text-lg" /></Field>
-      {!valid && <Note>ใส่จำนวน 1–10,000 ใบ</Note>}
-      <Async state={useApi('value', valid ? { tickets } : null)}>{r => (
+      <Field label={`จำนวนใบที่ซื้อ (ใบละ ${meta.ticketPrice} บาท)`}><input type="number" min="1" max="10000" value={tickets} onChange={e => setTickets(e.target.value)} aria-invalid={!valid} className="field text-lg" /></Field>
+      {!valid ? <Note>ใส่จำนวน 1–10,000 ใบ</Note> : (
         <>
           <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
             <Stat label="เงินที่จ่าย" value={baht(r.cost)} />
             <Stat label="ได้คืนเฉลี่ย" value={baht(r.back)} />
             <Stat label="ขาดทุนเฉลี่ย" value={baht(-r.net)} />
-            <Stat label="โอกาสถูกอย่างน้อย 1 รางวัล" value={pct(r.win_any)} />
+            <Stat label="โอกาสถูกอย่างน้อย 1 รางวัล" value={pct(r.winAny)} />
           </div>
           <Heading>โอกาสแยกตามรางวัล</Heading>
-          <Table heads={['รางวัล', 'เงินรางวัล', '1 ใบ', 'ทั้งหมดที่ซื้อ']} rows={r.prizes.map(p => [p.prize, baht(p.price), '1 ใน ' + p.one_in.toLocaleString('th-TH'), pct(p.any)])} />
+          <Table heads={['รางวัล', 'เงินรางวัล', '1 ใบ', 'ทั้งหมดที่ซื้อ']} rows={r.prizes.map(p => [p.prize, baht(p.price), '1 ใน ' + p.oneIn.toLocaleString('th-TH'), pct(p.any)])} />
           <Soft>คิดจากการซื้อเลขสุ่มแต่ละใบ ก่อนหักอากรแสตมป์</Soft>
         </>
-      )}</Async>
+      )}
     </Panel>
   )
 }

@@ -21,7 +21,7 @@ log = logging.getLogger("uvicorn.error")
 async def sync_forever():
     while True:
         try:
-            log.info("sync: เพิ่ม %s งวด", await asyncio.to_thread(lottery.sync))
+            log.info("sync: เพิ่ม %s งวด", await asyncio.to_thread(lottery.update))
         except Exception:  # เน็ตหรือ API ล่มต้องไม่ทำให้เว็บล่ม รอบหน้าลองใหม่
             log.exception("sync ล้มเหลว")
         await asyncio.sleep(3600)
@@ -35,17 +35,22 @@ async def lifespan(_):
     task.cancel()
 
 
-class Assets(StaticFiles):
-    """ชื่อไฟล์มีแฮชของเนื้อหา เบราว์เซอร์จึงเก็บไว้ได้ตลอดโดยไม่ต้องถามซ้ำ"""
+class Files(StaticFiles):
+    def __init__(self, folder, cache):
+        super().__init__(directory=STATIC / folder, check_dir=False)
+        self.cache = cache
+
     def file_response(self, *args, **kwargs):
         response = super().file_response(*args, **kwargs)
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        response.headers["Cache-Control"] = self.cache
         return response
 
 
 app = FastAPI(title="ThaiLottery", lifespan=lifespan)
 app.add_middleware(GZipMiddleware)
-app.mount("/assets", Assets(directory=STATIC / "assets", check_dir=False))
+# ชื่อไฟล์ใน assets มีแฮชของเนื้อหา เบราว์เซอร์จึงเก็บไว้ได้ตลอด ส่วน data เปลี่ยนเมื่อมีงวดใหม่
+app.mount("/assets", Files("assets", "public, max-age=31536000, immutable"))
+app.mount("/data", Files("data", "no-cache"))
 
 RATE_LIMIT = 120  # คำขอ API ต่อนาทีต่อ IP
 hits = Counter()

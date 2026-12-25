@@ -14,6 +14,7 @@ from pathlib import Path
 
 log = logging.getLogger(__name__)
 DB = Path(__file__).with_name("lottery.db")
+SITE_DATA = Path(__file__).with_name("static") / "data"  # ไฟล์ที่หน้าเว็บอ่าน
 API = "https://www.glo.or.th/api/"
 FIRST_YEAR = 2016  # API ทางการมีข้อมูลตั้งแต่งวด 2016-12-30
 TICKET_PRICE = 80
@@ -280,6 +281,54 @@ def value(tickets):
             "win_any": 1 - lose ** tickets, "prizes": prizes}
 
 
+# ---------- ไฟล์ข้อมูลของหน้าเว็บ ----------
+
+def all_draws():
+    """{งวด: {รางวัล: [เงินรางวัล, [เลข...]]}} ใหม่ไปเก่า"""
+    draws = {}
+    for date, prize, number, price in query("SELECT date, prize, number, price FROM result ORDER BY date DESC, prize, seq"):
+        draws.setdefault(date, {}).setdefault(prize, [price, []])[1].append(number)
+    return draws
+
+
+def export():
+    """เขียนข้อมูลทั้งหมดเป็น JSON เว็บจึงขึ้นโฮสต์ที่เสิร์ฟได้แค่ไฟล์ได้"""
+    SITE_DATA.mkdir(parents=True, exist_ok=True)
+    for name, data in {
+        "meta": {"dates": draw_dates(), "names": NAMES, "prizes": PRIZES, "ticketPrice": TICKET_PRICE,
+                 "stats": {k: v[0] for k, v in STATS.items()}},
+        "recent": {"draws": recent()},
+        "draws": all_draws(),
+        "stats": {k: stats(k) for k in STATS},
+        "predict": {k: predict(k) for k in PRIZES},
+    }.items():
+        # หนึ่งคีย์ต่อบรรทัด ให้ git เก็บเฉพาะงวดที่เพิ่ม
+        lines = (json.dumps(k) + ":" + json.dumps(v, ensure_ascii=False, separators=(",", ":")) for k, v in data.items())
+        tmp = SITE_DATA / f"{name}.tmp"
+        tmp.write_bytes(("{\n" + ",\n".join(lines) + "\n}\n").encode())
+        tmp.replace(SITE_DATA / f"{name}.json")  # สลับทีเดียว คนที่เปิดเว็บอยู่ไม่เจอไฟล์ครึ่งเดียว
+
+
+def restore():
+    """ฐานข้อมูลว่าง (เพิ่ง clone หรือรันบน GitHub Actions): เริ่มจาก draws.json ไม่ต้องดึงทุกงวดใหม่"""
+    saved = SITE_DATA / "draws.json"
+    if draw_dates() or not saved.exists():
+        return
+    rows = [(date, prize, i, n, price) for date, prizes in json.loads(saved.read_bytes()).items()
+            for prize, (price, numbers) in prizes.items() for i, n in enumerate(numbers)]
+    with closing(sqlite3.connect(DB)) as con, con:
+        con.executemany("INSERT INTO result VALUES(?,?,?,?,?)", rows)
+
+
+def update():
+    """ดึงงวดใหม่แล้วเขียนไฟล์ของหน้าเว็บ คืนค่าจำนวนงวดที่เพิ่ม"""
+    init_db()
+    restore()
+    added = sync()
+    export()
+    return added
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    log.info("เพิ่ม %s งวด รวม %s งวด", sync(), len(draw_dates()))
+    log.info("เพิ่ม %s งวด รวม %s งวด", update(), len(draw_dates()))

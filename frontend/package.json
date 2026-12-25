@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "node -e \"fs.rmSync('../static/assets',{recursive:true,force:true})\" && vite build",
     "test": "node --test"
   },
   "dependencies": {

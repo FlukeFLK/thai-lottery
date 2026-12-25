@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Flame, Hourglass, LayoutGrid, Sparkles, Ticket } from 'lucide-react'
 import { motion } from 'motion/react'
 import { useRef, useState } from 'react'
-import { day, useApi, useWide } from './lib.js'
+import { day, useData, useWide } from './lib.js'
 import { PAGES } from './pages.jsx'
 import { Async, Balls } from './ui.jsx'
 import Wheel from './Wheel.jsx'
@@ -10,11 +10,11 @@ import Wheel from './Wheel.jsx'
 const TINTS = ['from-[#6b4708]', 'from-[#0c5673]', 'from-[#7a1f33]', 'from-[#12602f]', 'from-[#4b2f86]', 'from-[#7d3413]']
 
 export default function Home() {
-  const recent = useApi('recent')
+  const recent = useData('recent')
   return (
     <div className="space-y-8">
-      <Async state={recent}>{draws => draws.length ? <Hero draw={draws[0]} /> : <p className="card p-8">กำลังดึงข้อมูลครั้งแรก รอสักครู่แล้วโหลดหน้านี้ใหม่</p>}</Async>
-      {recent.data && <Recent draws={recent.data} />}
+      <Async state={recent}>{({ draws }) => draws.length ? <Hero draw={draws[0]} /> : <p className="card p-8">กำลังดึงข้อมูลครั้งแรก รอสักครู่แล้วโหลดหน้านี้ใหม่</p>}</Async>
+      {recent.data && <Recent draws={recent.data.draws} />}
       <section>
         <h2 className="mb-3 flex items-center gap-2 font-semibold"><LayoutGrid className="size-5 text-gold" aria-hidden />เครื่องมือ</h2>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
@@ -81,7 +81,7 @@ function Recent({ draws }) {
 export function Highlights() {
   const [tab, setTab] = useState('hot')
   const wide = useWide()
-  const state = useApi('stats', wide ? { kind: 'last2' } : null) // จอเล็กไม่แสดงแผงนี้ จึงไม่ต้องโหลด
+  const state = useData(wide ? 'stats' : null) // จอเล็กไม่แสดงแผงนี้ จึงไม่ต้องโหลด
   const TABS = { hot: ['ออกบ่อย', Flame, n => n.count], cold: ['ไม่ออกนาน', Hourglass, n => n.ago ?? Infinity] }
   if (!wide) return null
   return (
@@ -92,7 +92,7 @@ export function Highlights() {
           <button key={id} onClick={() => setTab(id)} aria-pressed={tab === id} className={`flex min-h-10 items-center justify-center gap-1.5 rounded-lg text-sm ${tab === id ? 'gold' : 'text-soft hover:text-ink'}`}><Icon className="size-4" aria-hidden />{label}</button>
         ))}
       </div>
-      <Async state={state}>{r => (
+      <Async state={state}>{({ last2: r }) => (
         <ol className="space-y-2">
           {[...r.numbers].sort((a, b) => TABS[tab][2](b) - TABS[tab][2](a)).slice(0, 9).map(n => (
             <li key={n.number}>
