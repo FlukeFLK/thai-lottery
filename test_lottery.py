@@ -4,11 +4,12 @@ import unittest
 from itertools import product
 from math import prod
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import lottery
-from app import app
+from app import RATE_LIMIT, app, hits
 
 
 def draw(first="123456", last2="99"):
@@ -30,6 +31,7 @@ class LotteryTest(unittest.TestCase):
         lottery.DB = Path(tmp.name) / "t.db"
         lottery._predict.cache_clear()
         lottery.init_db()
+        hits.clear()
         self.add("2026-01-02", draw())
         self.add("2026-01-17", draw("000000", "56"))
 
@@ -82,6 +84,15 @@ class LotteryTest(unittest.TestCase):
         self.assertEqual(web.get("/api/check?date=2026-01-02&ticket=123456&ticket=000000").json()[1]["wins"], [])
         for bad in ("check?date=2026-01-02&ticket=12345", "search?number=1", "stats?kind=x", "predict?prize=x", "value?tickets=0"):
             self.assertEqual(web.get("/api/" + bad).status_code, 422, bad)
+
+    def test_rate_limit(self):
+        web = TestClient(app)
+        with patch("app.time.time", return_value=0):
+            codes = [web.get("/api/value?tickets=1").status_code for _ in range(RATE_LIMIT + 1)]
+            self.assertEqual((set(codes[:-1]), codes[-1]), ({200}, 429))
+            self.assertEqual(web.get("/").status_code, 200)
+        with patch("app.time.time", return_value=60):
+            self.assertEqual(web.get("/api/value?tickets=1").status_code, 200)
 
 
 if __name__ == "__main__":

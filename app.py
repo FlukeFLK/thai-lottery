@@ -1,12 +1,14 @@
 """เว็บ — รัน `python -m uvicorn app:app` แล้วเปิด http://127.0.0.1:8000"""
 import asyncio
 import logging
+import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, Query
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Query, Request
+from fastapi.responses import FileResponse, JSONResponse
 
 import lottery
 
@@ -31,6 +33,26 @@ async def lifespan(_):
 
 
 app = FastAPI(title="ThaiLottery", lifespan=lifespan)
+
+RATE_LIMIT = 120  # คำขอ API ต่อนาทีต่อ IP
+hits = Counter()
+
+
+@app.middleware("http")
+async def rate_limit(request: Request, call_next):
+    # shortcut: นับในหน่วยความจำและเชื่อ X-Forwarded-For ซึ่งปลอมได้, ใช้ตัวกรองหน้าเว็บ (เช่น Cloudflare) เมื่อถูกโจมตีจริงหรือรันหลายโปรเซส
+    if request.url.path.startswith("/api/"):
+        minute = int(time.time() // 60)
+        if hits["minute"] != minute:
+            hits.clear()
+            hits["minute"] = minute
+        key = ("ip", request.client.host)
+        hits[key] += 1
+        if hits[key] > RATE_LIMIT:
+            return JSONResponse({"detail": "เรียกถี่เกินไป รอ 1 นาทีแล้วลองใหม่"}, 429, {"Retry-After": "60"})
+    return await call_next(request)
+
+
 Ticket = Annotated[str, Query(pattern="^[0-9]{6}$")]
 Prize = Literal[tuple(lottery.PRIZES)]
 Kind = Literal[tuple(lottery.STATS)]

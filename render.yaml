@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: thai-lottery
+    runtime: python
+    plan: free
+    region: singapore
+    # ดิสก์ของแพ็กเกจฟรีไม่ถาวร จึงดึงฐานข้อมูลตั้งแต่ตอน build
+    buildCommand: pip install -r requirements.txt && python lottery.py
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.5
+      - key: FORWARDED_ALLOW_IPS  # ให้เห็น IP ผู้ใช้จริงหลัง proxy ของโฮสต์
+        value: "*"
