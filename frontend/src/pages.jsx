@@ -44,7 +44,7 @@ function Check({ meta, params }) {
       {/* ให้โปรแกรมอ่านหน้าจออ่านเฉพาะผลตรวจ ไม่ใช่เลขรางวัลทั้งงวด */}
       <div aria-live="polite">
         {invalid && <Note>เลขไม่ถูกรูปแบบ: {hint} ไม่เกิน 100 เลข</Note>}
-        {prizes?.length === 0 && <Note>งวดนี้ไม่มีผลสลาก N3 (เริ่มงวด 1 พ.ย. 2567 และผลงวดใหม่อาจประกาศช้ากว่า)</Note>}
+        {prizes?.length === 0 && <Note>งวดนี้ไม่มีผลสลาก N3 (เริ่มงวด 1 พ.ย. 2567)</Note>}
         {results.length > 0 && <Wins results={results} kind={kind} prizes={prizes.length} />}
       </div>
       <Async state={draws}>{() => prizes.length > 0 && (

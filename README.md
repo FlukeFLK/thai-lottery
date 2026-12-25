@@ -34,7 +34,7 @@ python -m http.server 8000 --bind 127.0.0.1 -d static
 
 หน้าเว็บอ่านข้อมูลจากไฟล์ใน `static/` อย่างเดียว จึงเผยแพร่เป็น static assets บน Cloudflare Workers ได้ ค่าอยู่ใน `wrangler.jsonc` เมื่อเชื่อม repository กับ Workers Builds ให้ตั้ง root directory เป็น `/` เว้น build command ว่าง และใช้ deploy command `npx wrangler deploy`
 
-GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดใหม่ทุกวันช่วง 16:30–20:30 น. และ commit เมื่อข้อมูลเปลี่ยน แล้ว Cloudflare จะเผยแพร่ให้เอง ถ้าดึงงวดไหนไม่ได้ งานจะขึ้นว่าล้มเหลว
+GitHub Actions (`.github/workflows/update.yml`) ดึงผลงวดใหม่ทุกวันช่วง 16:30–20:30 น. และ commit เมื่อข้อมูลเปลี่ยน แล้ว Cloudflare จะเผยแพร่ให้เอง ถ้าดึงงวดไหนไม่ได้ หรืองวดล่าสุดเก่ากว่า 20 วัน งานจะขึ้นว่าล้มเหลว
 
 ## ข้อมูลมาจากไหน
 
