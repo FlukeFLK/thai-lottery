@@ -1,7 +1,7 @@
-import { Clover, Database, House, Search } from 'lucide-react'
+import { Clover, House, Search } from 'lucide-react'
 import { MotionConfig, motion } from 'motion/react'
 import Home, { Highlights } from './Home.jsx'
-import { day, useApi, useRoute } from './lib.js'
+import { useApi, useRoute } from './lib.js'
 import { PAGES } from './pages.jsx'
 import { Async } from './ui.jsx'
 
@@ -15,7 +15,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="mx-auto flex max-w-[1760px] gap-6 px-4 pb-28 lg:pb-8">
-        <Sidebar page={page} dates={meta.data?.dates} />
+        <Sidebar page={page} />
         <div className="min-w-0 flex-1">
           <Topbar />
           <div className="flex gap-6">
@@ -37,7 +37,7 @@ export default function App() {
 
 const Logo = () => <a href="#" className="flex items-center gap-2 text-xl font-semibold"><Clover className="size-6 text-gold" aria-hidden /><span>เลข<span className="text-gold">ทอง</span></span></a>
 
-function Sidebar({ page, dates }) {
+function Sidebar({ page }) {
   return (
     <div className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col gap-3 overflow-y-auto py-4 lg:flex">
       <div className="card flex min-h-14 items-center px-4"><Logo /></div>
@@ -49,12 +49,6 @@ function Sidebar({ page, dates }) {
           </a>
         ))}
       </nav>
-      {dates?.length > 0 && (
-        <div className="card mt-auto p-4 text-sm text-soft">
-          <p className="mb-1 flex items-center gap-2 font-medium text-ink"><Database className="size-4 text-gold" aria-hidden />ข้อมูล {dates.length} งวด</p>
-          {day(dates.at(-1))} – {day(dates[0])}<br />จากสำนักงานสลากกินแบ่งรัฐบาล
-        </div>
-      )}
     </div>
   )
 }
